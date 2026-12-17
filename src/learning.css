@@ -1,0 +1,26 @@
+.sidebar{overflow-y:auto}
+.lab{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.lab h1{font-size:27px;font-weight:700;margin-bottom:18px}
+.lab h2{font-size:20px;font-weight:650}
+.lab h3{font-size:16px;font-weight:600;margin:14px 0}
+.lab p{margin:10px 0;color:#496459}
+.lab.panel,.lab .panel{padding:clamp(16px,3vw,32px);margin:18px 0;min-width:0}
+.lab button,.lab select,.lab input{font:inherit;padding:10px 14px;border:1px solid #d1e1d6;border-radius:9px;margin:5px 6px 5px 0;max-width:100%;background:white;color:var(--ink)}
+.lab button{background:var(--green);color:white;font-weight:600}
+.lab button.light,.lab .good,.lab .chips span{background:#e7f4ec;color:#185638}
+.lab button:disabled{opacity:.55}
+.lab button:hover{filter:brightness(.93)}
+.lab .skill{display:grid;grid-template-columns:2fr 2fr 50px 2fr;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}
+.lab progress{width:100%;accent-color:var(--green)}
+.lab summary{cursor:pointer;font-weight:600;padding:10px 0}
+.lab li{padding:7px 0;border-top:1px solid var(--line)}
+.lab li b{margin-right:15px}
+.lab ol,.lab .scroll{overflow:auto;max-height:400px}
+.lab table{white-space:nowrap;border-spacing:4px;border-collapse:separate}
+.lab th,.lab td{padding:9px;text-align:left}
+.lab th{background:#f2f6f3}
+.lab .chips span{display:inline-block;padding:6px 10px;margin:3px;border-radius:7px}
+.lab .chips span.slow,.lab .slow{background:#fff0d9;color:#894709}
+@media(min-width:1000px){.app-shell .subject-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){.app-shell .sidebar nav{display:grid;grid-template-columns:repeat(3,1fr)}.lab .skill{grid-template-columns:1fr 1fr}}
+
