@@ -1,3 +1,4 @@
+import { registerHostedAiGuard } from './hostedAiGuard.ts';
 import { ProviderUnavailable } from './providerStatus.ts';
 import { registerFailureLab } from './failureLab.ts';
 import { registerLiveMocks } from './liveMock.ts';
@@ -927,6 +928,7 @@ function buildBootstrapProviders() {
 
 const app = express();
 app.set('trust proxy', 1);
+registerHostedAiGuard(app,getAccountFromRequest);
 app.use(express.json({ limit: '8mb' }));
 
 app.get('/api/health', (_req, res) => {

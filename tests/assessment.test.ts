@@ -383,3 +383,22 @@ it('switches providers on quota errors and reports when all are limited without 
     delete process.env.MISTRAL_API_KEY;
   }
 });
+
+it('protects deployed AI endpoints and limits repeated requests per signed-in account',async()=>{
+  process.env.PUBLIC_AI_GUARD='1';
+  try{
+    const guest=await request('/solve',{question:'Calculate 2 + 2'},'');
+    assert.equal(guest.status,401);
+    assert.equal((await request('/assessment/prepare',{category:'mixed'},'')).status,401);
+    for(let i=0;i<6;i++){
+      assert.equal((await request('/solve',{question:''})).status,400);
+    }
+    const over=await request('/assessment/prepare',{category:'mixed'});
+    assert.equal(over.status,429);
+    assert.match(over.data.error,/request limit/);
+    assert.equal((await request('/solve',{question:''},other)).status,400);
+    assert.equal((await request('/health',undefined,'')).status,200);
+  }finally{
+    delete process.env.PUBLIC_AI_GUARD;
+  }
+});
