@@ -1,3 +1,4 @@
+import { GoogleGenAI } from '@google/genai';
 import assert from 'node:assert/strict';
 import { after, before, describe, it, mock } from 'node:test';
 import fs from 'node:fs';
@@ -400,6 +401,29 @@ it('reviews a custom Make It Fail question through the configured tutor provider
   const reply=await request('/solve',{mode:'check-flaw',question:'Check my rectangle argument. For sides 2 and 3 I added the side lengths to find the area.'});
   assert.equal(reply.status,200);
   assert.match(reply.data.answer,/area 6/);
+});
+it('prepares a verified challenge with Gemini Interactions as the only configured provider',async()=>{
+  const old=process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  process.env.GEMINI_API_KEY='mock-gemini-only';
+  const client=new GoogleGenAI({apiKey:'dummy'});
+  const calls=mock.method(Object.getPrototypeOf(client.interactions),'create',async ({input}:{input:string})=>{
+    const blueprint=input.match(/Blueprint: (\[[^\n]+\])/);
+    const data=blueprint
+      ? JSON.parse(blueprint[1]).map((slot:{kind:string;skill:string})=>({question:'Gemini fixture problem concerning '+slot.skill,kind:slot.kind,options:slot.kind==='NAT'?[]:['oak','birch','maple','elm'],answer:slot.kind==='NAT'?'12':slot.kind==='MCQ'?'oak':'oak | birch',step_by_step:'This fixture supplies a worked explanation.'}))
+      : JSON.parse(input.split('Problems: ')[1]).map((q:{kind:string})=>({valid:true,answer:q.kind==='NAT'?'12':q.kind==='MCQ'?'oak':'oak | birch',solution:'This fixture supplies a reviewed explanation.'}));
+    return {output_text:JSON.stringify(data)};
+  });
+  try{
+    const ready=await request('/assessment/prepare',{category:'quantitative'});
+    assert.equal(ready.status,200);
+    assert.equal(ready.data.count,6);
+    assert.equal(calls.mock.callCount(),2);
+  }finally{
+    calls.mock.restore();
+    process.env.GROQ_API_KEY=old!;
+    delete process.env.GEMINI_API_KEY;
+  }
 });
 it('switches providers on quota errors and reports when all are limited without starting an exam',async()=>{
   process.env.MISTRAL_API_KEY='mock-fallback';

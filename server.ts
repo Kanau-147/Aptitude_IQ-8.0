@@ -1801,10 +1801,10 @@ async function runConfiguredModel(systemInstruction:string,prompt:string,mode:'a
       try{
         let text:string|undefined;
         if(provider==='gemini'){
-          const result=await getGeminiClient().models.generateContent({model,contents:prompt,config:{
-            systemInstruction,...(mode==='feedback'?{}:{responseMimeType:'application/json'}),httpOptions:{timeout:30000},
-          }});
-          text=result.text;
+          const interaction=await getGeminiClient().interactions.create({
+            model,input:prompt,system_instruction:systemInstruction,store:false,
+          });
+          text=cleanModelAnswer(interaction.output_text??'');
         }else{
           text=await callOpenAICompatibleChat({provider,model,systemInstruction,history:[],userPrompt:prompt});
         }
