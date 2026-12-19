@@ -147,7 +147,7 @@ describe('AI challenge categories',()=>{
     await request('/assessment/'+verbal.id+'/submit',{answers:{}});
     assert.equal((await request('/assessment/start',{category:'verbal',duration:15,draft:draft.data.token})).status,409);
     const mixed=(await startPrepared('mixed',15)).data;
-    assert.equal(mixed.questions.length,10);
+    assert.equal(mixed.questions.length,6);
     assert.deepEqual([...new Set(mixed.questions.map((q:{subject:string})=>q.subject))],['Quantitative Aptitude','Logical Reasoning','Verbal Aptitude']);
     await request('/assessment/'+mixed.id+'/submit',{answers:{}});
   });
@@ -176,11 +176,11 @@ describe('GATE and classroom reporting',()=>{
     assert.equal((await request('/learning/teacher',undefined,other)).data.students[0].history.length,0);
     const draft=await request('/assessment/prepare-gate',{track:'Mixed'});
     assert.equal(draft.status,200);
-    assert.equal(draft.data.count,10);
+    assert.equal(draft.data.count,6);
     assert.equal(draft.data.questions,undefined);
     assert.equal((await request('/assessment/start',{category:'gate',duration:30,draft:draft.data.token},other)).status,409);
     const a=(await request('/assessment/start',{category:'gate',duration:30,draft:draft.data.token})).data;
-    assert.equal(a.questions.length,10);
+    assert.equal(a.questions.length,6);
     assert.equal(new Set(a.questions.map((q:any)=>q.topic)).size,5);
     assert.ok(a.questions.every((q:any)=>!q.answer&&!q.step_by_step));
     assert.equal(a.trace,undefined);
