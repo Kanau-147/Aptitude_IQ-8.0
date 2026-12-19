@@ -12,7 +12,11 @@ test(`${category} ${track} retains verified questions across repeated rejection`
   let authors=0,reviews=0;
   const model:Model=async(stage,prompt)=>{
     if(stage==='author'){
-      const slots=JSON.parse(prompt.split('Blueprint: ')[1].split('\n')[0]) as {kind:string;skill:string}[];
+      const slots=JSON.parse(prompt.split('Blueprint: ')[1].split('\n')[0]) as {kind:string;skill:string;retry?:{reason:string;stem:string}}[];
+      if(authors>0){
+        assert.match(slots[0].retry?.reason??'',/independent reviewer/);
+        assert.match(slots[0].retry?.stem??'',/Practice problem/);
+      }
       sizes.push(slots.length);
       authors++;
       return JSON.stringify({questions:slots.map((slot,i)=>({

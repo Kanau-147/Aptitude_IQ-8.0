@@ -92,44 +92,70 @@ export async function generateChallenge(model:Model,category:string,track:string
   const stemKey=(text:string)=>normalize(text.replace(/\p{N}+/gu,'0'));
   const used=new Set(previous.map(stemKey));
   const completed=new Map<number,Item>();
+  const rejected=new Map<number,{reason:string;stem?:string}>();
+  const reject=(index:number,reason:string,item?:Item)=>{
+    rejected.set(index,{reason,stem:item?.question.slice(0,180)??rejected.get(index)?.stem});
+  };
   for(let round=0;round<maxVerificationRounds&&completed.size<blueprint.length;round++){
     const needed=blueprint.map((entry,index)=>({entry,index})).filter(slot=>!completed.has(slot.index));
     try{
       const batch=readArray(await model('author',`Create original aptitude questions in the exact order of the blueprint. Respect each skill and difficulty. Make each problem self-contained. Use four distinct choices for MCQ and MSQ, with one correct choice for MCQ or two to three for MSQ. Use an exact decimal or integer for NAT. Keep the stem and solution short. Return only a JSON array with question, kind, options, answer and step_by_step. Use [] for NAT options and join MSQ answer choices with " | ".
-Blueprint: ${JSON.stringify(needed.map(slot=>slot.entry))}
+Blueprint: ${JSON.stringify(needed.map(({entry,index})=>({...entry,retry:rejected.get(index)})))}
+If a slot includes retry information, write a different problem for the same skill and question type. Use the reason to avoid repeating the issue and double-check the answer before returning it.
 Avoid these previously used stems: ${JSON.stringify([...previous,...Array.from(completed.values(),q=>q.question)].slice(-16).map(v=>v.slice(0,180)))}`));
-      if(batch.length!==needed.length)continue;
+      if(batch.length!==needed.length){
+        for(const {index} of needed)reject(index,'Return exactly one question per blueprint slot.');
+        continue;
+      }
       const candidates:{index:number;item:Item}[]=[];
       const inBatch=new Set<string>();
       for(let i=0;i<needed.length;i++){
         try{
           const item=readItem(batch[i],needed[i].entry.kind);
           const stem=stemKey(item.question);
-          if(used.has(stem)||inBatch.has(stem))continue;
+          if(used.has(stem)||inBatch.has(stem)||stem===stemKey(rejected.get(needed[i].index)?.stem??'')){
+            reject(needed[i].index,'The question repeats an earlier stem.',item);
+            continue;
+          }
           inBatch.add(stem);
           candidates.push({index:needed[i].index,item});
-        }catch{ /* A malformed slot can be retried independently. */ }
+        }catch{
+          reject(needed[i].index,'The question, options, answer, or worked solution did not match the required format.');
+        }
       }
       if(!candidates.length)continue;
       const review=readArray(await model('review',`Solve each problem independently. Reject ambiguous or incomplete problems. Return only a JSON array in input order with valid (boolean), answer, and a concise worked solution in solution. Use exact option text, joined by " | " for MSQ. Use an exact number for NAT.
 Problems: ${JSON.stringify(candidates.map(({item:{question,kind,options}})=>({question,kind,options})))}`));
-      if(review.length!==candidates.length)continue;
+      if(review.length!==candidates.length){
+        for(const {index,item} of candidates)reject(index,'The independent review returned an incomplete or oversized batch.',item);
+        continue;
+      }
       candidates.forEach(({index,item},i)=>{
         const result=review[i] as {valid?:unknown;answer?:unknown;solution?:unknown}|null;
-        if(result?.valid!==true||typeof result.solution!=='string'||result.solution.trim().length<12||result.solution.length>1000)return;
+        if(result?.valid!==true||typeof result.solution!=='string'||result.solution.trim().length<12||result.solution.length>1000){
+          reject(index,'The independent reviewer could not verify the question with a worked solution.',item);
+          return;
+        }
         const answer=typeof result.answer==='string'||(item.kind==='NAT'&&typeof result.answer==='number')?String(result.answer).trim():'';
         const agrees=item.kind==='NAT'?numeric(answer)&&Number(answer)===Number(item.answer):key(answer)===item.answer;
-        if(!agrees)return;
+        if(!agrees){
+          reject(index,'The independent solution disagreed with the proposed answer. Use unambiguous conditions and check every option.',item);
+          return;
+        }
         completed.set(index,{...item,step_by_step:result.solution.trim()});
+        rejected.delete(index);
         used.add(stemKey(item.question));
       });
     }catch(error){
       if(error instanceof ProviderUnavailable)throw error;
-      // Unusable model output is retried without starting the exam.
+      for(const {index} of needed)reject(index,'The author or reviewer returned unusable output.');
     }
   }
   if(completed.size!==blueprint.length){
-    console.warn('[Challenge verification]',{verified:completed.size,required:blueprint.length});
+    console.warn('[Challenge verification]',{
+      category,track,verified:completed.size,required:blueprint.length,
+      missing:blueprint.flatMap(({kind},index)=>completed.has(index)?[]:[{kind,reason:rejected.get(index)?.reason}]),
+    });
     throw Error('Challenge verification incomplete');
   }
   return blueprint.map(({subject,topic,difficulty},index)=>{
