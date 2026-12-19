@@ -1,4 +1,5 @@
 import type { Express, Request } from 'express';
+import type Database from 'libsql';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
@@ -60,7 +61,7 @@ function correct(phase:Phase,input:unknown){
   return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(input.trim())&&Math.abs(Number(input)-phase.answer)<0.000001;
 }
 
-export function registerFailureLab(app:Express,db:DatabaseSync,account:(req:Request)=>User|null){
+export function registerFailureLab(app:Express,db:Database.Database | DatabaseSync,account:(req:Request)=>User|null){
   db.exec(`
     CREATE TABLE IF NOT EXISTS failure_runs(id TEXT PRIMARY KEY,owner INTEGER,key TEXT,round TEXT NOT NULL DEFAULT '',
       step INTEGER NOT NULL DEFAULT 0,tries INTEGER NOT NULL DEFAULT 0,due INTEGER NOT NULL DEFAULT 0,rematched INTEGER NOT NULL DEFAULT 0,
@@ -89,7 +90,7 @@ export function registerFailureLab(app:Express,db:DatabaseSync,account:(req:Requ
       const latest=room?db.prepare('SELECT id,key,code FROM failure_rounds WHERE teacher=? AND code=? ORDER BY rowid DESC LIMIT 1').get(user.id,room.code) as {id:string;key:string}|undefined:undefined;
       if(latest){
         const joined=db.prepare('SELECT COUNT(*) AS n FROM study_members WHERE code=?').get(room!.code) as {n:number};
-        const stats=db.prepare('SELECT COUNT(*) AS tried,COALESCE(SUM(CASE WHEN f.step=3 THEN 1 ELSE 0 END),0) AS completed,COALESCE(SUM(f.rematched),0) AS rematched FROM failure_runs f JOIN study_members m ON m.owner=f.owner WHERE f.round=? AND m.code=?').get(latest.id,room!.code);
+        const stats=db.prepare('SELECT COUNT(*) AS tried,COALESCE(SUM(CASE WHEN f.step=3 THEN 1 ELSE 0 END),0) AS completed,COALESCE(SUM(f.rematched),0) AS rematched FROM failure_runs f JOIN study_members m ON m.owner=f.owner WHERE f.round=? AND m.code=?').get(latest.id,room!.code) as {tried:number;completed:number;rematched:number};
         round={...latest,title:cases[latest.key].title,...stats,joined:joined.n};
       }
       res.json({ok:true,cases:ids.map(key=>({key,title:cases[key].title})),daily:ids[Math.floor(Date.now()/day)%ids.length],runs:runs.map(view),round,canHost:!!room});

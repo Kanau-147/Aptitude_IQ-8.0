@@ -1,3 +1,4 @@
+import { examDurations, examQuestionCount } from './exam-format';
 import { useProctor } from './useProctor';
 import {useEffect,useRef,useState} from 'react';
 import {api,SUBJECTS,subject} from './portal';
@@ -307,7 +308,7 @@ export function LiveMocks({teacher,onRoomChange}:{teacher:boolean;onRoomChange:(
       <p>Prepare one AI-checked paper for the whole room. Students join before you start the shared timer.</p>
       <label>Category <select value={category} disabled={busy} onChange={e=>setCategory(e.target.value)}>{SUBJECTS.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>
       {category==='gate'&&<Tracks value={track} onChange={setTrack}/>}
-      <label>Time <select value={minutes} disabled={busy} onChange={e=>duration(+e.target.value)}>{[10,15,20,30,45,60].map(m=><option key={m} value={m}>{m} minutes</option>)}</select></label>
+      <label>Time <select value={minutes} disabled={busy} onChange={e=>duration(+e.target.value)}>{examDurations.map(m=><option key={m} value={m}>{m} minutes · {examQuestionCount(m)} questions</option>)}</select></label>
       <button disabled={busy} onClick={enter}>{busy?'Preparing questions…':'Create mock room'}</button>
     </section>:<section className="panel"><h2>Join a teacher’s mock</h2><p>Use the private code from your teacher. Your teacher can see your progress and review your results when the mock closes.</p>
       <input aria-label="Mock room code" placeholder="Room code" value={code} onChange={e=>setCode(e.target.value)}/>

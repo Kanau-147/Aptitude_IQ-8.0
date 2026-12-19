@@ -1,8 +1,10 @@
 import { providerMessage } from './providerStatus.ts';
 import { randomBytes,randomUUID } from 'node:crypto';
 import type { Express,Request } from 'express';
+import type Database from 'libsql';
 import type { DatabaseSync } from 'node:sqlite';
 import { generateChallenge,isCategory,tracks,type Model } from './gate.ts';
+import { examDurations, examQuestionCount } from './src/exam-format.ts';
 
 type Account={id:number;display_name:string;role:'teacher'|'student'};
 type Questions=Awaited<ReturnType<typeof generateChallenge>>;
@@ -12,7 +14,7 @@ type Incident={id:string;type:string;at:number};
 const eventTypes=new Set(['noise','no-face','multiple-faces','look-away','tab-switch','fullscreen-exit','device-lost']);
 type Signal={owner:number;side:string;type:'offer'|'answer'|'stop';sdp?:string;connection:string};
 
-export function registerLiveMocks(app:Express,db:DatabaseSync,account:(req:Request)=>Account|null,model:Model){
+export function registerLiveMocks(app:Express,db:Database.Database | DatabaseSync,account:(req:Request)=>Account|null,model:Model){
   db.exec(`
     CREATE TABLE IF NOT EXISTS live_mocks(id TEXT PRIMARY KEY,code TEXT UNIQUE,teacher INTEGER,category TEXT,track TEXT,
       minutes INTEGER,questions TEXT,deadline INTEGER NOT NULL DEFAULT 0,ended INTEGER NOT NULL DEFAULT 0);
@@ -49,13 +51,13 @@ export function registerLiveMocks(app:Express,db:DatabaseSync,account:(req:Reque
     if(user.role!=='teacher'){res.status(403).json({ok:false,error:'Verified teachers only.'});return;}
     const {category,minutes}=req.body||{};
     const track=category==='gate'?req.body.track:'';
-    if(!isCategory(category)||![10,15,20,30,45,60].includes(minutes)||(category==='gate'&&!['Mixed',...tracks].includes(track))){
+    if(!isCategory(category)||!examDurations.includes(minutes)||(category==='gate'&&!['Mixed',...tracks].includes(track))){
       res.status(400).json({ok:false,error:'Choose a category, track and duration.'});return;
     }
     if(generating.has(user.id)){res.status(409).json({ok:false,error:'A room is being prepared.'});return;}
     generating.add(user.id);
     try{
-      const questions=await generateChallenge(model,category,track,category==='gate',[]);
+      const questions=await generateChallenge(model,category,track,category==='gate',[],examQuestionCount(minutes));
       const id=randomUUID(),code=randomBytes(8).toString('hex');
       db.prepare('INSERT INTO live_mocks(id,code,teacher,category,track,minutes,questions) VALUES(?,?,?,?,?,?,?)')
         .run(id,code,user.id,category,track,minutes,JSON.stringify(questions));

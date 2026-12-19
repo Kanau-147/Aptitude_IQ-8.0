@@ -7,6 +7,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'libsql';
 import { DatabaseSync } from 'node:sqlite';
 import express from 'express';
 import { GoogleGenAI } from '@google/genai';
@@ -144,14 +145,23 @@ interface PublicAccount {
 }
 
 // ---------------------------------------------------------------------------
-// SQLite Initialization (node:sqlite)
+// Database initialization
 // ---------------------------------------------------------------------------
 
-fs.mkdirSync(RUNTIME_DIR, { recursive: true });
-const db = new DatabaseSync(DB_PATH);
+const databaseUrl = process.env.TURSO_DATABASE_URL?.trim();
+const databaseToken = process.env.TURSO_AUTH_TOKEN?.trim();
+if ((databaseUrl && !databaseToken) || (!databaseUrl && databaseToken)) {
+  throw new Error('Set both TURSO_DATABASE_URL and TURSO_AUTH_TOKEN to use persistent storage.');
+}
+if (databaseUrl && !/^libsql:\/\/[^\s]+$/.test(databaseUrl)) {
+  throw new Error('TURSO_DATABASE_URL must be a libsql:// database URL.');
+}
+if (!databaseUrl) fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+const remoteOptions: Database.Options & { authToken?: string } = { authToken: databaseToken };
+const db = databaseUrl ? new Database(databaseUrl, remoteOptions) : new DatabaseSync(DB_PATH);
+if (!databaseUrl) db.exec('PRAGMA journal_mode = WAL;');
 
 db.exec(`
-  PRAGMA journal_mode = WAL;
   CREATE TABLE IF NOT EXISTS user_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     student_id TEXT UNIQUE NOT NULL,

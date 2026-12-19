@@ -1,5 +1,6 @@
 import type {Express,Request} from 'express';
-import type {DatabaseSync} from 'node:sqlite';
+import type Database from 'libsql';
+import type { DatabaseSync } from 'node:sqlite';
 import {randomBytes} from 'node:crypto';
 import {tracks} from './gate.ts';
 
@@ -8,7 +9,7 @@ type Result={trace?:Trace[];id:string; created:number; category:string; duration
   review?:{answer:string;id:string;topic:string;difficulty:string;is_correct:boolean;user_answer:string}[]};
 type Member={owner:number;code:string;joined:number;display_name:string};
 type Room={teacher:number;code:string;track:string;minutes:number;assigned:number};
-export function registerLearning(app:Express,db:DatabaseSync,account:(req:Request)=>{id:number}|null,
+export function registerLearning(app:Express,db:Database.Database | DatabaseSync,account:(req:Request)=>{id:number}|null,
   results:(id:number,since:number)=>Result[]){
   db.exec(`CREATE TABLE IF NOT EXISTS study_rooms(teacher INTEGER PRIMARY KEY,code TEXT UNIQUE,track TEXT,minutes INTEGER,assigned INTEGER);
     CREATE TABLE IF NOT EXISTS study_members(owner INTEGER PRIMARY KEY,code TEXT,joined INTEGER);

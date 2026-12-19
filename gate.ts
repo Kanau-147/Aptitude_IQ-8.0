@@ -11,8 +11,8 @@ const skills = [
   ['linear algebra','single-variable calculus','vector calculus','differential equations','probability and statistics','numerical methods'],
 ];
 export type Model = (stage:'author'|'review', prompt:string)=>Promise<string>;
-const challengeSize = 6;
-const maxVerificationRounds = 8;
+const questionBatchSize = 6;
+const extraVerificationRounds = 7;
 type Item = {question:string; options:string[]; answer:string; kind:string; step_by_step:string};
 const normalize=(s:string)=>s.toLowerCase().replace(/[\p{P}\s]+/gu,' ').trim();
 const key=(s:string)=>s.split(' | ').map(v=>v.trim()).sort().join(' | ');
@@ -60,12 +60,12 @@ export function isCategory(value:unknown):value is AptitudeTrack|'mixed'|'gate'{
   return typeof value==='string' && (value==='mixed'||value==='gate'||Object.hasOwn(aptitudeTracks,value));
 }
 type BlueprintItem={subject:string;topic:string;skill:string;kind:string;difficulty:string};
-function aptitudeBlueprint(category:AptitudeTrack|'mixed'):BlueprintItem[]{
+function aptitudeBlueprint(category:AptitudeTrack|'mixed',size:number):BlueprintItem[]{
   const groups:AptitudeTrack[]=category==='mixed'?['quantitative','reasoning','verbal']:[category];
-  return groups.flatMap(group=>{
+  return groups.flatMap((group,index)=>{
     const {subject,skills}=aptitudeTracks[group];
     const offset=randomInt(skills.length);
-    const count=challengeSize/groups.length;
+    const count=Math.floor(size/groups.length)+(index<size%groups.length?1:0);
     return Array.from({length:count},(_,i)=>{
       const skill=skills[(offset+i)%skills.length];
       return {subject,topic:skill[0].toUpperCase()+skill.slice(1),skill,
@@ -74,16 +74,17 @@ function aptitudeBlueprint(category:AptitudeTrack|'mixed'):BlueprintItem[]{
     });
   });
 }
-export async function generateChallenge(model:Model,category:string,track:string,penalty:boolean,previous:string[]){
+export async function generateChallenge(model:Model,category:string,track:string,penalty:boolean,previous:string[],size=6){
   if(!isCategory(category))throw Error('Unknown category');
   const mixed=track==='Mixed';
   if(category==='gate'&&!mixed&&!tracks.includes(track))throw Error('Unknown track');
   const selected=mixed?tracks:[track];
-  const extraTrack=mixed&&category==='gate'?tracks[randomInt(tracks.length)]:null;
-  const blueprint:BlueprintItem[]=category!=='gate'?aptitudeBlueprint(category):selected.flatMap(topic=>{
+  const trackOffset=mixed&&category==='gate'?randomInt(tracks.length):0;
+  const blueprint:BlueprintItem[]=category!=='gate'?aptitudeBlueprint(category,size):selected.flatMap((topic,index)=>{
     const list=skills[tracks.indexOf(topic)];
     const offset=randomInt(list.length);
-    return Array.from({length:mixed?(topic===extraTrack?2:1):challengeSize},(_,i)=>({
+    const count=Math.floor(size/selected.length)+((index+trackOffset)%selected.length<size%selected.length?1:0);
+    return Array.from({length:count},(_,i)=>({
       subject:'GATE',topic,skill:list[(offset+i)%list.length],
       kind:topic==='Verbal'?(i%2?'MSQ':'MCQ'):['MCQ','MSQ','NAT'][(i+(mixed?tracks.indexOf(topic):offset))%3],
       difficulty:i%2?'Hard':'Medium',
@@ -96,8 +97,12 @@ export async function generateChallenge(model:Model,category:string,track:string
   const reject=(index:number,reason:string,item?:Item)=>{
     rejected.set(index,{reason,stem:item?.question.slice(0,180)??rejected.get(index)?.stem});
   };
-  for(let round=0;round<maxVerificationRounds&&completed.size<blueprint.length;round++){
-    const needed=blueprint.map((entry,index)=>({entry,index})).filter(slot=>!completed.has(slot.index));
+  const slots=blueprint.map((entry,index)=>({entry,index,attempts:0}));
+  const maxRounds=Math.ceil(blueprint.length/questionBatchSize)+extraVerificationRounds;
+  for(let round=0;round<maxRounds&&completed.size<blueprint.length;round++){
+    const needed=slots.filter(slot=>!completed.has(slot.index))
+      .sort((a,b)=>a.attempts-b.attempts).slice(0,questionBatchSize);
+    for(const slot of needed)slot.attempts++;
     try{
       const batch=readArray(await model('author',`Create original aptitude questions in the exact order of the blueprint. Respect each skill and difficulty. Make each problem self-contained. Use four distinct choices for MCQ and MSQ, with one correct choice for MCQ or two to three for MSQ. Use an exact decimal or integer for NAT. Keep the stem and solution short. Return only a JSON array with question, kind, options, answer and step_by_step. Use [] for NAT options and join MSQ answer choices with " | ".
 Blueprint: ${JSON.stringify(needed.map(({entry,index})=>({...entry,retry:rejected.get(index)})))}

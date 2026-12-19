@@ -3,13 +3,15 @@ import { generateChallenge, generateDrill, isCategory, practiceConcepts, tracks,
 import { registerLearning, type Trace } from './learning.ts';
 import crypto from 'node:crypto';
 import type { Express, Request } from 'express';
+import type Database from 'libsql';
 import type { DatabaseSync } from 'node:sqlite';
+import { examDurations, examQuestionCount } from './src/exam-format.ts';
 
 type Question = { kind?:string; penalty?:number; id: string; question: string; answer: string; options?: string[]; topic: string; subject: string; difficulty: string; step_by_step?: string };
 type Attempt = { id: string; owner: number; category: string; duration: number; deadline: number; questions: string; answers: string; events: string; status: string; reason: string; created: number };
 const eventTypes = new Set(['look-away', 'no-face', 'multiple-faces', 'noise', 'tab-switch', 'fullscreen-exit', 'device-lost']);
 
-export function registerAssessments(app: Express, db: DatabaseSync, account: (req: Request) => { id: number } | null, match: (a: string, b: string) => boolean, aiFeedback: (prompt: string) => Promise<string>, gateModel: Model) {
+export function registerAssessments(app: Express, db: Database.Database | DatabaseSync, account: (req: Request) => { id: number } | null, match: (a: string, b: string) => boolean, aiFeedback: (prompt: string) => Promise<string>, gateModel: Model) {
   db.exec(`CREATE TABLE IF NOT EXISTS assessments (id TEXT PRIMARY KEY, owner INTEGER NOT NULL, category TEXT NOT NULL, duration INTEGER NOT NULL, deadline INTEGER NOT NULL, questions TEXT NOT NULL, answers TEXT NOT NULL DEFAULT '{}', events TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'active', reason TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)`);
   app.use('/api/assessment', (req, res, next) => {
     if (!account(req)) { res.status(401).json({ ok: false, error: 'Please sign in to take an assessment.' }); return; }
@@ -60,11 +62,15 @@ export function registerAssessments(app: Express, db: DatabaseSync, account: (re
         ...(details?{trace:readTrace(row.id),labels:Object.fromEntries((db.prepare('SELECT q,label FROM reflections WHERE exam=? AND owner=?').all(row.id,row.owner) as {q:string;label:string}[]).map(r=>[r.q,r.label]))}:{}),
         total: questions.length, accuracy: Math.round(score / questions.length * 100) } : {}) };
   }
-  const drafts = new Map<number,{token:string; category:string; track:string; penalty:boolean; expires:number; questions:Question[]}>();
+  const drafts = new Map<number,{token:string; category:string; track:string; penalty:boolean; duration?:number; expires:number; questions:Question[]}>();
   const generating = new Set<number>();
   app.post(['/api/assessment/prepare','/api/assessment/prepare-gate'], async (req,res) => {
     const owner=account(req)!.id;
     const category=req.body?.category ?? (req.path.endsWith('/prepare-gate')?'gate':undefined);
+    const duration=req.body?.duration;
+    if(duration!==undefined&&!examDurations.includes(duration)){
+      res.status(400).json({ok:false,error:'Choose a valid exam duration.'});return;
+    }
     if(!isCategory(category)){
       res.status(400).json({ok:false,error:'Choose a valid challenge category.'});return;
     }
@@ -82,9 +88,9 @@ export function registerAssessments(app: Express, db: DatabaseSync, account: (re
     try{
       const rows=db.prepare("SELECT questions FROM assessments WHERE owner=? AND category=? ORDER BY created DESC LIMIT 5").all(owner,category) as {questions:string}[];
       const past=rows.flatMap(r=>(JSON.parse(r.questions) as Question[]).map(q=>q.question));
-      const questions=await generateChallenge(gateModel,category,track,penalty,past);
+      const questions=await generateChallenge(gateModel,category,track,penalty,past,duration===undefined?undefined:examQuestionCount(duration));
       const token=crypto.randomUUID();
-      drafts.set(owner,{token,category,track,penalty,questions,expires:Date.now()+20*60000});
+      drafts.set(owner,{token,category,track,penalty,duration,questions,expires:Date.now()+20*60000});
       res.json({ok:true,token,count:questions.length});
     }catch(error){
       res.status(503).json({ok:false,error:providerMessage(error,'Could not prepare a verified question set. Try again in a moment.')});
@@ -134,13 +140,14 @@ export function registerAssessments(app: Express, db: DatabaseSync, account: (re
     if (active) { const row = load(active.id, owner)!; if (row.status === 'active') { res.json(publicAttempt(row)); return; } }
     const category = String(req.body.category);
     const duration = Number(req.body.duration);
-    if (!isCategory(category) || ![10, 15, 20, 30, 45, 60].includes(duration)) {
+    if (!isCategory(category) || !examDurations.includes(duration)) {
       res.status(400).json({ ok: false, error: 'Choose a valid subject and duration.' }); return;
     }
     const track=category==='gate'?(req.body.track??'Mixed'):'';
     if(category==='gate'&&!['Mixed',...tracks].includes(track)){res.status(400).json({ok:false,error:'Unknown track'});return;}
     const draft=drafts.get(owner);
     if(!draft || draft.category!==category || draft.token!==req.body.draft || draft.track!==track ||
+      (draft.duration!==undefined&&draft.duration!==duration) ||
       draft.penalty!==(category==='gate'&&req.body.negative!==false) || draft.expires<=Date.now()){
       res.status(409).json({ok:false,error:'Prepare a new challenge from setup first.'});return;
     }

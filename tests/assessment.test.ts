@@ -138,11 +138,13 @@ describe('Monitored assessment lifecycle', () => {
 
 describe('AI challenge categories',()=>{
   it('checks fresh sets for verbal and mixed challenges and binds drafts to their category',async()=>{
-    const draft=await request('/assessment/prepare',{category:'verbal'});
+    const draft=await request('/assessment/prepare',{category:'verbal',duration:15});
     assert.equal(draft.status,200);
-    assert.equal(draft.data.count,6);
+    assert.equal(draft.data.count,15);
+    assert.equal((await request('/assessment/start',{category:'verbal',duration:10,draft:draft.data.token})).status,409);
     assert.equal((await request('/assessment/start',{category:'mixed',duration:15,draft:draft.data.token})).status,409);
     const verbal=(await request('/assessment/start',{category:'verbal',duration:15,draft:draft.data.token})).data;
+    assert.equal(verbal.questions.length,15);
     assert.ok(verbal.questions.every((q:{subject:string})=>q.subject==='Verbal Aptitude'));
     await request('/assessment/'+verbal.id+'/submit',{answers:{}});
     assert.equal((await request('/assessment/start',{category:'verbal',duration:15,draft:draft.data.token})).status,409);
@@ -266,7 +268,7 @@ describe('Live Mock Exams',()=>{
     const path='/live-mocks/'+created.data.id;
     assert.equal((await request(path)).status,404);
     const lobby=(await request(path,undefined,other)).data;
-    assert.equal(lobby.total,6);
+    assert.equal(lobby.total,10);
     assert.equal(lobby.deadline,0);
     assert.equal((await request('/live-mocks/join',{code:lobby.code})).status,200);
     const learner=(await request(path)).data;
@@ -288,7 +290,7 @@ describe('Live Mock Exams',()=>{
     assert.equal((await request('/live-mocks/join',{code:lobby.code})).status,403);
     const exam=(await request(path)).data;
     assert.ok(exam.deadline>Date.now());
-    assert.equal(exam.questions.length,6);
+    assert.equal(exam.questions.length,10);
     assert.ok(exam.questions.every((q: any)=>q.answer===undefined&&q.step_by_step===undefined));
     const q=exam.questions[0];
     assert.equal((await request(path+'/save',{question:q.id,value:'oak'})).status,200);

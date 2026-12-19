@@ -2,6 +2,12 @@
 
 A redesigned React + Express website built from the supplied AptitudeIQ project. It opens with sign-in, then takes a student through subject selection, duration, device checks, a timed exam, and a saved result with answer explanations.
 
+## Exam format and hosted storage
+
+Self-paced challenges and live mock exams offer 10-, 15-, 20-, 30-, 45-, and 60-minute sessions with 10, 15, 20, 30, 30, and 30 questions, respectively. GATE challenges use practice tracks with MCQ, MSQ and numerical questions where applicable. Questions are generated and independently checked in batches before the exam begins.
+
+For local Windows setup, run `START-WINDOWS.cmd` with Node.js 24 installed. For persistent data on Render, keep `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the service's Environment settings. Local runs without those variables use SQLite under `.runtime_data` or the configured `DATA_DIR`.
+
 ## Start on Windows
 
 1. Install **Node.js 24 LTS** from https://nodejs.org if needed.
