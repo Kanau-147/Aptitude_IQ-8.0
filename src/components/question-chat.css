@@ -23,3 +23,7 @@
 .question-chat-panel textarea{flex:1;min-width:0;resize:none;padding:8px 10px;font:inherit;font-size:16px;border:1px solid #c8dbcf;border-radius:9px;color:#223d34;background:white}
 .question-chat-panel form button{height:42px;width:42px;flex-shrink:0}
 .question-chat-panel form button:disabled{opacity:.5;cursor:default}
+.tutor-tools{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 12px;border-bottom:1px solid #dce9df;font-size:12px;flex-wrap:wrap}
+.tutor-tools select,.tutor-tools button{padding:5px 8px;border:1px solid #c7dacf;border-radius:6px;background:#fff;color:#21513b}
+.tutor-tools button:disabled{opacity:.42}
+.question-chat-tutor li button{text-align:left;text-decoration:underline;color:#21513b}

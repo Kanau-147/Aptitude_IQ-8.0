@@ -42,11 +42,17 @@ after(async () => { await new Promise<void>(resolve => server.close(() => resolv
       const isMistral=String(input).startsWith('https://api.mistral.ai/');
       if(!isGroq&&!isMistral)return realFetch(input,options);
       if(isMistral)mistralCalls++;
+      if(isGroq&&JSON.parse(String(options?.body)).model==='retired-test-model')return Response.json({error:{message:'Model not found'}},{status:404});
       if((isGroq&&limitGroq)||(isMistral&&limitMistral))return Response.json({error:{message:'Free-tier quota reached'}},{status:429});
       const prompt=JSON.parse(String(options?.body)).messages.at(-1).content as string;
       const opts=['oak','birch','maple','elm'];
       const blueprint=prompt.match(/Blueprint: (\[[^\n]+\])/);
       let content;
+      if(prompt.includes('Check my rectangle argument')){
+        const messages=JSON.parse(String(options?.body)).messages;
+        assert.ok(messages.some((m:{role:string;content:string})=>m.role==='system'&&m.content.includes('Act as a reviewer for Make It Fail')));
+        return Response.json({choices:[{message:{content:'A rectangle with sides 2 and 3 has area 6. The proposed step adds the sides instead of multiplying them.'}}]});
+      }
       if(prompt.includes('What unit should I use in the final answer?')){
         const messages=JSON.parse(String(options?.body)).messages;
         assert.ok(messages.some((m:{content:string})=>m.content.includes('180 km in 3 hours')));
@@ -361,6 +367,40 @@ describe('Make It Fail',()=>{
   });
 });
 
+it('tries another model when the configured challenge model is rejected',async()=>{
+  const before=process.env.GROQ_MODEL;
+  process.env.GROQ_MODEL='retired-test-model';
+  try{
+    const result=await request('/assessment/prepare',{category:'puzzles'});
+    assert.equal(result.status,200);
+    assert.equal(result.data.count,6);
+  }finally{
+    if(before===undefined)delete process.env.GROQ_MODEL;
+    else process.env.GROQ_MODEL=before;
+  }
+});
+it('shows only display names to classmates and removes roster access after leaving',async()=>{
+  const teacherRoom=(await request('/learning/classroom',undefined,other)).data.room;
+  assert.ok(teacherRoom.code);
+  assert.equal((await request('/learning/classroom')).data.room,null);
+  const peer=await request('/auth/signup',{display_name:'Roster Student',email:'classmate@example.test',password:'TestPassword123!',recovery_pin:'6789',accept_terms:true},'');
+  assert.equal(peer.status,201);
+  assert.equal((await request('/learning/join',{code:teacherRoom.code.toUpperCase()})).status,200);
+  assert.equal((await request('/learning/join',{code:teacherRoom.code},peer.data.token)).status,200);
+  const member=(await request('/learning/classroom')).data.room;
+  assert.equal(member.roster.length,2);
+  assert.ok(member.roster.some((row:{name:string})=>row.name==='Roster Student'));
+  assert.ok(member.roster.every((row:object)=>Object.keys(row).sort().join(',')==='isYou,name'));
+  assert.equal(member.code,undefined);
+  await request('/learning/leave',{});
+  assert.equal((await request('/learning/classroom')).data.room,null);
+  await request('/learning/leave',{},peer.data.token);
+});
+it('reviews a custom Make It Fail question through the configured tutor provider',async()=>{
+  const reply=await request('/solve',{mode:'check-flaw',question:'Check my rectangle argument. For sides 2 and 3 I added the side lengths to find the area.'});
+  assert.equal(reply.status,200);
+  assert.match(reply.data.answer,/area 6/);
+});
 it('switches providers on quota errors and reports when all are limited without starting an exam',async()=>{
   process.env.MISTRAL_API_KEY='mock-fallback';
   try{

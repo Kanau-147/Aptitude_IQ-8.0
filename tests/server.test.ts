@@ -192,6 +192,18 @@ describe('AptitudeIQ HTTP API', () => {
   });
 });
 
+it('retrieves formula passages for wording variants and keeps later parts of long guides',()=>{
+  const cases=[
+    ['Two draws from a bag. The first ball is kept and the second is not replaced.',/replacement|without returning/i],
+    ['How do I find the steady-state distribution of a transition matrix?',/stationary|markov/i],
+    ['How do I use polar substitution to compute a double integral?',/jacobian|polar/i],
+    ['What is the Taylor remainder bound for an approximation error?',/remainder|taylor/i],
+    ['How do I classify an extremum and a saddle point from second partial derivatives?',/hessian|saddle/i],
+  ] as const;
+  for(const [query,pattern] of cases){
+    assert.ok(retrieveKBContext(query,8).some(hit=>pattern.test(hit.text)),query);
+  }
+});
 describe('Study materials', () => {
   it('serves every indexed guide with unique slugs across seven levels', async () => {
     const url = baseUrl + '/api/study-materials';
@@ -208,12 +220,24 @@ describe('Study materials', () => {
       if (['class_1_5', 'class_6_8', 'gate'].includes(entry.folder)) {
         additions++;
         assert.match(material.formulas, /^## Key Formulas/);
-        assert.match(material.content, /Worked example/);
+        assert.match(material.content, /Worked examples?/i);
       }
     }
     assert.ok(additions >= 11);
   });
 
+  it('loads the expanded guides and indexes formula topics for search', async()=>{
+    const {materials}=await (await fetch(baseUrl+'/api/study-materials')).json();
+    assert.ok(materials.length>=88);
+    const entry=materials.find((m:{slug:string})=>m.slug==='engineering_math--numerical_methods_probability_and_statistics');
+    assert.ok(entry.hasFormulas);
+    assert.equal(entry.level,'Engineering Notes');
+    assert.equal(materials.filter((m:{folder:string})=>m.folder==='engineering_math').length,20);
+    assert.ok(entry.topics.includes('Numerical quadrature'));
+    const {material}=await (await fetch(baseUrl+'/api/study-materials/'+entry.slug)).json();
+    assert.match(material.formulas,/Composite Simpson/);
+    assert.match(material.content,/Simpson on x/);
+  });
   it('rejects unknown slugs, absolute paths and encoded traversal', async () => {
     for (const slug of ['missing', '..%2Fserver.ts', '..%5C.env', '%2Fetc%2Fpasswd', '..%252Fpackage.json', 'constructor']) {
       const res = await fetch(baseUrl + '/api/study-materials/' + slug);

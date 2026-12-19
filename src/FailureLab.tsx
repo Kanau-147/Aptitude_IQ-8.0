@@ -1,3 +1,4 @@
+import {MarkdownText} from './components/MarkdownText';
 import {useEffect,useState,type FormEvent} from 'react';
 import {api,type Attempt} from './portal';
 import './final-edition.css';
@@ -6,6 +7,37 @@ type Phase={prompt:string;options?:string[]};
 type Run={id:string;key:string;title:string;scenario:string;step:number;total:number;phase?:Phase;due:number;rematched:boolean;rematch?:Phase};
 type Catalog={daily:string;cases:{key:string;title:string}[];runs:Run[];canHost?:boolean;
   round?:{id:string;key:string;title?:string;tried?:number;completed?:number;joined?:number;rematched?:number}};
+
+function UserQuestion(){
+  const [question,setQuestion]=useState('');
+  const [reasoning,setReasoning]=useState('');
+  const [feedback,setFeedback]=useState('');
+  const [error,setError]=useState('');
+  const [pending,setPending]=useState(false);
+  async function review(event:FormEvent){
+    event.preventDefault();
+    if(!question.trim()||pending)return;
+    setPending(true);setError('');setFeedback('');
+    try{
+      const input=question.trim()+(reasoning.trim()?'\n\nProposed solution to review:\n'+reasoning.trim():'');
+      const result=await api('/solve',{question:input,mode:'check-flaw'});
+      if(typeof result.answer!=='string'||!result.answer.trim())throw Error('The AI reviewer returned an empty response. Try again.');
+      setFeedback(result.answer);
+    }catch(e){setError((e as Error).message);}
+    finally{setPending(false);}
+  }
+  return <section className="panel question-review">
+    <h2>Bring your own question</h2>
+    <p>Paste an aptitude or math question. Add your solution if you want feedback on a specific step. This review uses AI and stays separate from your completed cases.</p>
+    <form onSubmit={review}>
+      <label>Your question<textarea placeholder="Enter a question to investigate" value={question} onChange={e=>setQuestion(e.target.value)} maxLength={1900} rows={3} required disabled={pending}/></label>
+      <details><summary>Add your solution (optional)</summary><label>Proposed solution<textarea placeholder="Show the steps you used" value={reasoning} onChange={e=>setReasoning(e.target.value)} maxLength={1900} rows={3} disabled={pending}/></label></details>
+      <button disabled={pending||!question.trim()} type="submit">{pending?'Checking your question…':'Investigate with AI'}</button>
+    </form>
+    {error&&<p role="alert">{error} You can work on a built-in case below without AI.</p>}
+    {feedback&&<div className="lab-focus" role="status"><h3>AI review</h3><MarkdownText content={feedback}/></div>}
+  </section>;
+}
 
 export function FailureLab({teacher,suggested}:{teacher:boolean;suggested?:string}){
   const [catalog,setCatalog]=useState<Catalog>();
@@ -51,6 +83,7 @@ export function FailureLab({teacher,suggested}:{teacher:boolean;suggested?:strin
       <h1>Make It Fail</h1>
       <p>Challenge a convincing solution, prove where it breaks, then work out when its shortcut would actually work.</p>
     </header>
+    {!run&&<UserQuestion/>}
     {error&&<p role="alert">{error} <button className="light" onClick={fetchCatalog}>Refresh</button></p>}
     {!loaded?<p role="status">Loading cases…</p>:null}
     {catalog&&<>
@@ -64,9 +97,12 @@ export function FailureLab({teacher,suggested}:{teacher:boolean;suggested?:strin
       </section>}
       {!run&&<section className="panel"><h2>Choose a case</h2>
         {suggested&&<p>Suggested from your last assessment: <strong>{catalog.cases.find(c=>c.key===suggested)?.title}</strong></p>}
-        {catalog.cases.map(c=><button disabled={busy} className={c.key===catalog.daily?'':'light'} key={c.key} onClick={()=>action('open',{key:c.key})}>
-          {c.key===catalog.daily?'Case of the day · ':''}{c.title}
-        </button>)}
+        <div className="failure-case-list">{catalog.cases.map(c=>{
+          const progress=catalog.runs.find(r=>r.key===c.key);
+          return <button disabled={busy} className={c.key===catalog.daily?'':'light'} key={c.key} onClick={()=>action('open',{key:c.key})}>
+            <strong>{c.title}</strong><small>{progress?.rematched?'Rematch passed':progress?.rematch?'Rematch ready':progress?.due?'Solved · rematch pending':progress?.step?'Resume step '+(progress.step+1):c.key===catalog.daily?'Case of the day':'Ready to start'}</small>
+          </button>;
+        })}</div>
         {catalog.runs.some(r=>r.rematch)&&<><h3>Rematches ready</h3>{catalog.runs.filter(r=>r.rematch).map(r=><button className="light" key={r.id} onClick={()=>{setRun(r);setChoice('');setFeedback(undefined);}}>{r.title}</button>)}</>}
       </section>}
     </>}

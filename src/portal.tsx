@@ -17,8 +17,23 @@ export type History = { id: string; category: string; duration: number; status: 
 export const incidentLabel: Record<string, string> = { 'look-away': 'You looked away from the screen', 'no-face': 'Your face was not visible', 'multiple-faces': 'More than one face was detected', noise: 'Sustained loud sound was detected', 'tab-switch': 'You switched away from the exam window', 'fullscreen-exit': 'You left fullscreen mode', 'device-lost': 'A monitoring device was disconnected' };
 export const tokenKey = 'aiq_cloud_session_token';
 export async function api(path: string, body?: unknown) {
-  const res = await fetch(`/api${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Session-Token': localStorage.getItem(tokenKey) || '' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const data = await res.json(); if (!res.ok || !data.ok) throw new Error(data.error || 'Request failed. Please try again.'); return data;
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {'Content-Type':'application/json','X-Session-Token':localStorage.getItem(tokenKey)||''},
+      ...(body===undefined?{}:{body:JSON.stringify(body)}),
+    });
+  } catch {
+    throw new Error('Could not reach AptitudeIQ. Check your connection and try again.');
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data?.ok !== true) {
+    if (typeof data?.error === 'string' && data.error.trim()) throw new Error(data.error);
+    if (res.status >= 500) throw new Error('The AptitudeIQ server is starting or temporarily unavailable. Try again shortly.');
+    throw new Error('AptitudeIQ returned an unexpected response. Please try again.');
+  }
+  return data;
 }
 export function Brand() { return <div className="brand"><span className="brand-icon"><Command size={22}/></span><span>Aptitude<span className="brand-iq">IQ</span><small>ASSESSMENT PLATFORM</small></span></div>; }
 export function Primary({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) { return <button className="primary" {...props}>{children}</button>; }
@@ -29,7 +44,7 @@ export function Dashboard({ user, history, choose, open, viewAll }: { user: User
   return <><div className="page-heading"><div><div className="eyebrow">MAKE PROGRESS, EVERY DAY</div><h1>Ready for your next challenge, {user.display_name.split(' ')[0]}<span className="green-text">?</span></h1><p>A focused mind. A fair assessment. A clearer picture of your potential.</p></div><div className="date-pill"><span className="dot"/>Your learning journey</div></div>
     <section className="hero"><div className="hero-copy"><span className="hero-label"><Sparkles size={14}/>YOUR POTENTIAL, MEET YOUR NEXT STEP</span><h2>Think sharper.<br/>Go further.</h2><p>Put your skills to the test with a personalized, timed assessment. Choose your challenge. Find your edge.</p><button className="hero-button" onClick={() => choose('mixed')}>Create an assessment <ArrowUpRight size={18}/></button><div className="hero-foot"><ShieldCheck size={15}/>Monitored exams <span>·</span> Instant results <span>·</span> Actionable feedback</div></div><div className="hero-art" aria-hidden="true"><div className="orbit orbit-one"/><div className="orbit orbit-two"/><div className="orbit orbit-three"/><div className="art-cross cross-one">+</div><div className="art-cross cross-two">+</div><div className="floating-label label-one"><CheckIcon/> Clarity comes with practice</div><div className="brain-tile"><BrainCircuit size={84} strokeWidth={1.2}/><span className="tile-spark"><Sparkles size={22}/></span></div><div className="floating-label label-two"><span className="dot"/> A little better, every day</div><div className="art-dot dot-one"/><div className="art-dot dot-two"/></div></section>
     <div className="stats-row"><Stat icon={FileCheck2} label="Assessments completed" value={String(completed.length).padStart(2,'0')} caption="Every attempt is a step forward"/><Stat icon={Target} label="Average score" value={average === null ? '—' : `${average}%`} caption={average === null ? 'Your first result starts the story' : 'Across your completed assessments'}/><Stat icon={Clock3} label="Time invested" value={`${completed.reduce((n,h) => n + h.duration,0)}`} unit="min" caption="Scheduled assessment minutes"/></div>
-    <div className="section-heading"><div><h2>Choose your challenge<span className="tiny-label">5 CATEGORIES</span></h2><p>Start with a strength, or work on something new.</p></div><span className="section-note"><Clock3 size={15}/>10–60 minute assessments</span></div><div className="subject-grid">{SUBJECTS.map((s,i) => <button key={s.id} className={`subject-card ${s.color}`} onClick={() => choose(s.id)}><div className="subject-top"><span className="subject-icon"><s.icon size={25} strokeWidth={1.6}/></span><span className="subject-number">0{i+1}</span></div><h3>{s.title}</h3><p>{s.desc}</p><div className="subject-tags">{s.tags}</div><div className="subject-bottom">Explore assessment<ArrowUpRight size={17}/></div></button>)}</div>
+    <div className="section-heading"><div><h2>Choose your challenge<span className="tiny-label">{SUBJECTS.length} CATEGORIES</span></h2><p>Start with a strength, or work on something new.</p></div><span className="section-note"><Clock3 size={15}/>10–60 minute assessments</span></div><div className="subject-grid">{SUBJECTS.map((s,i) => <button key={s.id} className={`subject-card ${s.color}`} onClick={() => choose(s.id)}><div className="subject-top"><span className="subject-icon"><s.icon size={25} strokeWidth={1.6}/></span><span className="subject-number">0{i+1}</span></div><h3>{s.title}</h3><p>{s.desc}</p><div className="subject-tags">{s.tags}</div><div className="subject-bottom">Explore assessment<ArrowUpRight size={17}/></div></button>)}</div>
     <div className="section-heading recent-heading"><h2>Recent activity</h2><button className="text-button" onClick={viewAll}>View all <ArrowRight size={15}/></button></div><HistoryList history={history.slice(0,3)} onOpen={open}/></>;
 }
 function CheckIcon() { return <ShieldCheck size={16}/>; }

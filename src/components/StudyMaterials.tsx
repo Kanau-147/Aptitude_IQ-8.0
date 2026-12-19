@@ -3,10 +3,10 @@ import { api } from '../portal';
 import { MarkdownText } from './MarkdownText';
 import './study.css';
 
-type Entry = { slug: string; title: string; level: string; folder: string; hasFormulas: boolean };
+type Entry = { slug: string; title: string; level: string; folder: string; topics?: string[]; hasFormulas: boolean };
 type Lesson = Entry & { content: string; formulas: string };
 
-export function StudyMaterials() {
+export function StudyMaterials({initialSlug}:{initialSlug?:string}) {
   const [catalog, setCatalog] = useState<Entry[]>([]);
   const [slug, select] = useState('');
   const [quick, setQuick] = useState(false);
@@ -23,13 +23,15 @@ export function StudyMaterials() {
         if (slug) setLesson(data.material);
         else if (data.materials.length) {
           setCatalog(data.materials);
-          select(data.materials[0].slug);
+          const chosen=data.materials.find((entry:Entry)=>entry.slug===initialSlug);
+          select(chosen?.slug||data.materials[0].slug);
         } else setError('No lessons are available.');
       })
       .catch(() => { if (active) setError('Unable to load study materials.'); });
     return () => { active = false; };
-  }, [slug, retry]);
+  }, [slug, retry,initialSlug]);
 
+  useEffect(()=>{if(initialSlug&&catalog.some(entry=>entry.slug===initialSlug)){setQuick(false);select(initialSlug);}},[initialSlug,catalog]);
   const entries = catalog.filter(item => !quick || item.hasFormulas);
   const levels = [...new Set(entries.map(item => item.level))];
   const current = entries.find(item => item.slug === slug);

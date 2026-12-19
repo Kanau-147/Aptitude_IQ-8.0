@@ -53,3 +53,10 @@
   .app-shell .sidebar nav button svg{width:14px}
   .welcome-signin{padding-inline:10px}
 }
+.failure-case-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:7px}
+.failure-case-list button{text-align:left;min-height:62px;margin:0!important}
+.failure-case-list small,.failure-case-list strong{display:block}
+.failure-case-list small{font-weight:400;font-size:12px}
+.question-review textarea{display:block;width:100%;margin-top:5px;padding:10px 12px;border:1px solid #c9dcd0;border-radius:8px;font-size:16px;resize:vertical;color:var(--ink);background:#fff}
+.question-review label{font-weight:650}
+.question-review .lab-focus{overflow-wrap:anywhere}

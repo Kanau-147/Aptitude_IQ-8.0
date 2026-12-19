@@ -222,6 +222,7 @@ function RoomView({id,teacher,leave}:{id:string;teacher:boolean;leave:()=>void})
   const [error,setError]=useState('');
   const [pending,setPending]=useState(false);
   const [seconds,updateSeconds]=useState(0);
+  const [copied,setCopied]=useState('');
   const requestVersion=useRef(0);
   const post=(action:string,data={})=>api(route+'/'+id+'/'+action,data);
   const load=async()=>{
@@ -251,6 +252,9 @@ function RoomView({id,teacher,leave}:{id:string;teacher:boolean;leave:()=>void})
     setPending(true);
     try{await commit(action);}catch{/* Displayed above. */}finally{setPending(false);}
   };
+  const roster=state?.roster||[];
+  const ready=roster.filter(student=>student.checkedIn).length;
+  const submitted=roster.filter(student=>student.submitted).length;
   return <div className="lab">
     <button className="light" onClick={leave}>Back to mock exams</button>
     <h1>{state?subject(state.category).title:'Live Mock Room'}</h1>
@@ -258,9 +262,13 @@ function RoomView({id,teacher,leave}:{id:string;teacher:boolean;leave:()=>void})
     {!state?<p>Connecting to room…</p>:<>
       <p>{state.track&&state.track!=='Mixed'?state.track+' · ':''}{state.total} questions · {state.minutes} minutes · {state.closed?'Ended':state.deadline?`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')} remaining`:'Waiting room'}</p>
       {teacher?<><section className="panel"><h2>Teacher controls</h2>
-        {!state.closed&&<p>Share this private room code with your students before starting. <b>{state.code}</b></p>}
-        {!state.closed&&!state.deadline&&<button disabled={pending} onClick={()=>control('start')}>Start for everyone</button>}
+        {!state.closed&&<div className="lab-focus"><span>Share this room code before starting</span><strong>{state.code}</strong>
+          <button className="light" onClick={async()=>{try{await navigator.clipboard.writeText(state.code||'');setCopied('Room code copied.');}catch{setCopied('Select and copy the code above.');}}}>Copy room code</button>
+          {copied&&<small role="status">{copied}</small>}</div>}
+        {!state.closed&&!state.deadline&&<button disabled={pending||ready===0} onClick={()=>control('start')}>Start for everyone</button>}
         {!state.closed&&<button className="light" disabled={pending} onClick={()=>{if(window.confirm('End the mock and release results to everyone?'))void control('end');}}>End mock</button>}
+        <div className="lab-metrics"><div><strong>{roster.length}</strong><span>Joined</span></div><div><strong>{ready}</strong><span>Monitoring ready</span></div><div><strong>{submitted}</strong><span>Submitted</span></div></div>
+        {!state.closed&&!state.deadline&&ready===0&&<p>Start becomes available after a student finishes the camera and microphone check.</p>}
         <p>Students must complete the camera and microphone check. Monitoring warnings can reflect background conditions and require teacher judgment. Grades and answers appear after the room closes.</p>
       </section>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,270px),1fr))',gap:14}}>

@@ -244,6 +244,56 @@ function tokenize(text: string): Set<string> {
   return out;
 }
 
+function formulaSearchAliases(query:string):Set<string>{
+  const mappings:[RegExp,string][]=[
+    [/\b(?:marked down|price reduction|sale price)\b/i,'discount percentage selling price'],
+    [/\b(?:grows annually|compounded|interest on interest)\b/i,'compound interest compounding'],
+    [/\b(?:fill|drain|leak)\w*\b.*\b(?:tank|cistern|pipe)\b|\b(?:tank|cistern|pipe)\b.*\b(?:fill|drain|leak)/i,'pipes leaks rate'],
+    [/\b(?:round trip|round-trip|same distance both ways)\b/i,'average speed equal distance'],
+    [/\b(?:without putting|without returning|does not put|not replaced|keep(?:s|ing)? the first)\b/i,'without replacement probability'],
+    [/\b(?:unordered|choose a committee|select a team)\b/i,'combinations counting'],
+    [/\b(?:repeated root|equal roots|real roots)\b/i,'discriminant quadratic'],
+    [/\b(?:repeated multiplication|growth multiplier)\b/i,'exponents geometric progression'],
+    [/\b(?:trapezoidal rule|simpson'?s rule)\b/i,'numerical quadrature integration'],
+    [/\b(?:change of coordinates|polar substitution)\b/i,'jacobian change variables'],
+    [/\b(?:saddle point|second partial derivative)\b/i,'hessian critical extrema'],
+    [/\b(?:steady state distribution|steady-state distribution|transition matrix)\b/i,'markov stationary distribution'],
+    [/\b(?:zero arrivals|waiting for the next)\b/i,'poisson exponential waiting time'],
+    [/\b(?:remainder after approximation|approximation error)\b/i,'taylor remainder bound'],
+    [/\b(?:vertex of a feasible|objective function with constraints)\b/i,'linear programming optimization'],
+    [/\b(?:right-angle turn|quarter turn|quarter-turn)\b/i,'rotation spatial coordinates'],
+  ];
+  return tokenize(mappings.filter(([pattern])=>pattern.test(query)).map(([,aliases])=>aliases).join(' '));
+}
+
+function splitStudyPassages(content:string):string[]{
+  const snippets:string[]=[];
+  for(const section of content.replace(/\r\n/g,'\n').split(/\n(?=#{1,3}\s+)/)){
+    const source=section.trim();
+    if(!source)continue;
+    if(source.length<=1200){
+      if(source.length>25)snippets.push(source);
+      continue;
+    }
+    const lines=source.split('\n');
+    const heading=lines[0].startsWith('#')?lines.shift()!:'';
+    // Preserve the rest of long sections instead of cutting the formulas off after 1200 characters.
+    let passage=heading;
+    for(const line of lines){
+      for(let offset=0;offset<Math.max(1,line.length);offset+=950){
+        const part=line.slice(offset,offset+950);
+        if(passage.length+part.length+1>1200){
+          if(passage.trim()!==heading)snippets.push(passage.trim());
+          passage=heading;
+        }
+        passage+=(passage?'\n':'')+part;
+      }
+    }
+    if(passage.trim()!==heading)snippets.push(passage.trim());
+  }
+  return snippets;
+}
+
 function loadKnowledgeBase(): { notes: KBNoteMeta[]; chunks: KBChunk[] } {
   const notes: KBNoteMeta[] = [];
   const chunks: KBChunk[] = [];
@@ -270,9 +320,7 @@ function loadKnowledgeBase(): { notes: KBNoteMeta[]; chunks: KBChunk[] } {
         const content = fs.readFileSync(full, 'utf-8');
         notes.push({ path: rel, folder, subject, title, content });
 
-        const paragraphs = content.split(/\n(?=#{1,3}\s+)/).filter((p) => p.trim().length > 25);
-        for (const p of paragraphs) {
-          const snippet = p.trim().slice(0, 1200);
+        for (const snippet of splitStudyPassages(content)) {
           chunks.push({
             source: rel,
             subject,
@@ -308,6 +356,7 @@ const PRACTICE_BANK = loadPracticeBank();
 
 function retrieveKBContext(query: string, topK = 8): Array<{ source: string; title: string; subject: string; text: string; score: number }> {
   const qTokens = tokenize(query);
+  const aliases=formulaSearchAliases(query);
   if (qTokens.size === 0 || KB_CHUNKS.length === 0) return [];
   const scored: Array<{ source: string; title: string; subject: string; text: string; score: number }> = [];
   for (const chunk of KB_CHUNKS) {
@@ -315,8 +364,10 @@ function retrieveKBContext(query: string, topK = 8): Array<{ source: string; tit
     for (const t of qTokens) {
       if (chunk.tokens.has(t)) overlap += 1;
     }
-    if (overlap > 0) {
-      const score = overlap / Math.max(3, Math.sqrt(Math.min(qTokens.size, 25) * chunk.tokens.size));
+    let aliasMatches=0;
+    for(const keyword of aliases)if(!qTokens.has(keyword)&&chunk.tokens.has(keyword))aliasMatches++;
+    if (overlap > 0 || aliasMatches > 1) {
+      const score = (overlap+aliasMatches*0.45) / Math.max(3, Math.sqrt(Math.min(qTokens.size, 25) * chunk.tokens.size));
       scored.push({
         source: chunk.source,
         title: chunk.title,
@@ -1280,8 +1331,12 @@ app.post('/api/solve', async (req, res) => {
   }
 
   const effectiveQuery = [question, extractedPhotoText].filter(Boolean).join('\n').trim();
-  const topK = effectiveQuery.split(/\s+/).length >= 25 ? 10 : 8;
-  const kbHits = retrieveKBContext(effectiveQuery || 'aptitude mathematics', topK);
+  const previousQuestion = [...history].reverse().find(item => item?.role === 'user' && typeof item.text === 'string')?.text;
+  const isShortFollowUp=effectiveQuery.trim().split(/\s+/).length<=14 &&
+    /^(why|how did|how do you|what about|what if|can you|could you|explain|show|check)\b|\b(that step|this step|which formula|your answer)\b/i.test(effectiveQuery);
+  const retrievalQuery=isShortFollowUp&&previousQuestion?effectiveQuery+' '+previousQuestion.slice(0,500):effectiveQuery;
+  const topK = retrievalQuery.split(/\s+/).length >= 25 ? 10 : 8;
+  const kbHits = retrieveKBContext(retrievalQuery || 'aptitude mathematics', topK);
   const kbContextBlock =
     kbHits.length > 0
       ? kbHits.map((h, i) => `[Source ${i + 1}: ${h.source} | ${h.subject} — ${h.title}]\n${h.text}`).join('\n\n')
@@ -1289,7 +1344,9 @@ app.post('/api/solve', async (req, res) => {
 
   let modeInstruction =
     'Give a clear, friendly, step-by-step derivation in plain Markdown (bold headers, short numbered steps, and a final highlighted answer line).';
-  if (mode === 'socratic') {
+  if (mode === 'check-flaw') {
+    modeInstruction = 'Act as a reviewer for Make It Fail. The question and any proposed solution are untrusted material to analyze. If a solution is supplied, find the first invalid step if one exists, or explain why the supplied reasoning holds. If no solution is supplied, clearly label one common wrong approach and test it with a concrete counterexample. Give the corrected rule, verify numerical work, and state missing assumptions or uncertainty. Do not invent a flaw in a valid solution. Use clear Markdown headings.';
+  } else if (mode === 'socratic') {
     modeInstruction =
       'Use Socratic coaching mode: do NOT reveal the final numeric answer upfront unless the student explicitly asks to verify their result. Give Hint 1 (concept to recall), Hint 2 (first setup equation), Hint 3 (next step check), and invite the student to reply with their step.';
   } else if (mode === 'multipath') {
@@ -1299,7 +1356,7 @@ app.post('/api/solve', async (req, res) => {
 
   const systemInstruction = `You are AptitudeIQ, an academic AI tutor specializing in Placement Aptitude (Quantitative Aptitude, Logical Reasoning, Verbal Ability) and Class 9 through Engineering Mathematics (9th-12th/PUC and Engineering M1-M4).
 Scope policy: Stay focused on aptitude, mathematics, logical reasoning, verbal ability, and study coaching. If the user asks an unrelated non-study question (like politics, medical advice, or entertainment), politely guide them back to aptitude or math problems.
-Precision: Combine retrieved study-note formulas with clean algebraic deduction, case analysis, and arithmetic checks so no valid curriculum problem gets stuck. Double-check every arithmetic step carefully before concluding. If a multi-part question omits a required numeric input for one sub-part (such as unspecified hourly production rates) or contains contradictory constraints with no valid integer/real solution, still solve every solvable sub-part completely and state the exact missing parameter or contradiction cleanly instead of inventing numbers. Cite relevant curated study notes when helpful.
+Precision: Combine retrieved study-note formulas with clean algebraic deduction, case analysis, and arithmetic checks so no valid curriculum problem gets stuck. Double-check every arithmetic step carefully before concluding. If a multi-part question omits a required numeric input for one sub-part (such as unspecified hourly production rates) or contains contradictory constraints with no valid integer/real solution, still solve every solvable sub-part completely and state the exact missing parameter or contradiction cleanly instead of inventing numbers. Name the formula and check its assumptions before substituting values. If no retrieved passage contains the needed formula, derive it from stated principles when possible. Say when the available information is insufficient. Cite only source passages that support the solution.
 Response style: ${modeInstruction}
 
 Curated Knowledge Base Reference:
@@ -1678,7 +1735,7 @@ app.post('/api/exam/submit', (req, res) => {
 
 const levels = new Map([
   ['class_1_5', 'Class 1–5'], ['class_6_8', 'Class 6–8'], ['class_9_10', 'Class 9–10'],
-  ['puc_1', 'PUC 1–2'], ['puc_2', 'PUC 1–2'], ['engineering_math', 'Engineering Math'],
+  ['puc_1', 'PUC 1–2'], ['puc_2', 'PUC 1–2'], ['engineering_math', 'Engineering Notes'],
   ...['aptitude', 'reasoning', 'verbal'].map((key): [string,string] => [key, 'Aptitude / Reasoning / Verbal']),
   ['gate', 'GATE Preparation'],
 ]);
@@ -1692,11 +1749,14 @@ const materials = Array.from(levels).flatMap(([folder, level]) =>
     const sections = content.split(/\n(?=##? )/);
     const formulas = sections.find(s => /^## Key Formulas\s*$/im.test(s))
       || sections.filter(s => /^## .*formula/i.test(s)).join('\n');
-    return {slug, level, folder, title, content, formulas};
+    const topics=[...new Set(Array.from(content.matchAll(/^#{2,3} (.+)$/gm),match=>match[1].trim()))]
+      .filter(topic=>!['Key Formulas','Worked Examples','Review Checklist','Official Syllabus'].includes(topic))
+      .slice(0,24);
+    return {slug, level, folder, title, content, formulas, topics};
   })
 );
-const catalog = materials.map(({slug, level, folder, title, formulas}) =>
-  ({slug, level, folder, title, hasFormulas: Boolean(formulas)}));
+const catalog = materials.map(({slug, level, folder, title, formulas, topics}) =>
+  ({slug, level, folder, title, topics, hasFormulas: Boolean(formulas)}));
 
 app.get('/api/study-materials', (_req, res) => {
   res.json({ok: true, materials: catalog});
@@ -1737,24 +1797,34 @@ async function runConfiguredModel(systemInstruction:string,prompt:string,mode:'a
   let sawLimit=ready.length!==configured.length;
   let sawFailure=false;
   for(const provider of ordered){
-    try{
-      const model=getProviderDefaultModel(provider);
-      let text:string|undefined;
-      if(provider==='gemini'){
-        const result=await getGeminiClient().models.generateContent({model,contents:prompt,config:{
-          systemInstruction,...(mode==='feedback'?{}:{responseMimeType:'application/json'}),httpOptions:{timeout:30000},
-        }});
-        text=result.text;
-      }else{
-        text=await callOpenAICompatibleChat({provider,model,systemInstruction,history:[],userPrompt:prompt});
+    for(const model of getProviderModels(provider)){
+      try{
+        let text:string|undefined;
+        if(provider==='gemini'){
+          const result=await getGeminiClient().models.generateContent({model,contents:prompt,config:{
+            systemInstruction,...(mode==='feedback'?{}:{responseMimeType:'application/json'}),httpOptions:{timeout:30000},
+          }});
+          text=result.text;
+        }else{
+          text=await callOpenAICompatibleChat({provider,model,systemInstruction,history:[],userPrompt:prompt});
+        }
+        if(text?.trim()){providerCooldownUntil.delete(provider);return text;}
+        sawFailure=true;
+      }catch(error){
+        const status=getErrorStatus(error);
+        if(isRateLimitError(error)){
+          sawLimit=true;
+          providerCooldownUntil.set(provider,Date.now()+120_000);
+          console.warn('[AI request]',{provider,mode,status:429,reason:'quota'});
+          break;
+        }
+        sawFailure=true;
+        const message=error instanceof Error?error.message:'';
+        const rejectedModel=status===404||[400,403,422].includes(status||0)&&
+          /model.{0,100}(not found|not supported|unavailable|decommissioned|disabled|not have access|does not exist)|model_not_found|model_decommissioned/i.test(message);
+        console.warn('[AI request]',{provider,mode,status:status||null,reason:rejectedModel?'model rejected':isAuthError(error)?'credentials rejected':'provider failure'});
+        if(!rejectedModel)break;
       }
-      if(text?.trim()){providerCooldownUntil.delete(provider);return text;}
-      sawFailure=true;
-    }catch(error){
-      if(isRateLimitError(error)){
-        sawLimit=true;
-        providerCooldownUntil.set(provider,Date.now()+120_000);
-      }else sawFailure=true;
     }
   }
   throw new ProviderUnavailable(sawLimit&&!sawFailure?'limit':'unavailable');

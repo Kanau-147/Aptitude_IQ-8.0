@@ -85,6 +85,20 @@ export function registerLearning(app:Express,db:DatabaseSync,account:(req:Reques
     const members=room?db.prepare('SELECT m.*,u.display_name FROM study_members m JOIN user_accounts u ON u.id=m.owner WHERE m.code=?').all(room.code) as Member[]:[];
     res.json({ok:true,...profile(uid),joined,room,students:members.map(m=>({name:m.display_name,...profile(m.owner,m.joined)}))});
   });
+  app.get('/api/learning/classroom',(_req,res)=>{
+    const uid=res.locals.uid;
+    const teacher=Boolean(res.locals.teacher);
+    const room=(teacher
+      ? db.prepare('SELECT r.*,u.display_name FROM study_rooms r JOIN user_accounts u ON u.id=r.teacher WHERE r.teacher=?').get(uid)
+      : db.prepare('SELECT r.*,u.display_name FROM study_members m JOIN study_rooms r ON m.code=r.code JOIN verified_teachers v ON v.account_id=r.teacher JOIN user_accounts u ON u.id=r.teacher WHERE m.owner=?').get(uid)) as (Room&{display_name:string})|undefined;
+    if(!room){res.json({ok:true,room:null});return;}
+    const members=db.prepare('SELECT m.owner,u.display_name FROM study_members m JOIN user_accounts u ON u.id=m.owner WHERE m.code=? ORDER BY u.display_name COLLATE NOCASE,m.owner').all(room.code) as {owner:number;display_name:string}[];
+    const assignment=room.track?{track:room.track,minutes:room.minutes,assigned:room.assigned}:undefined;
+    const completed=!teacher&&!!assignment&&profile(uid).history.some(e=>e.created>=assignment.assigned&&e.category==='gate'&&
+      e.minutes===assignment.minutes&&(assignment.track==='Mixed'?e.topics.length>1:e.topics.length===1&&e.topics[0]===assignment.track));
+    res.json({ok:true,room:{ownerName:room.display_name,...(teacher?{code:room.code}:{}),
+      assignment,completed,roster:members.map(m=>({name:m.display_name,isYou:m.owner===uid}))}});
+  });
   app.post('/api/learning/:action',(req,res)=>{
     const uid=res.locals.uid;
     const {code,track,minutes,exam,q,label}=req.body||{};
@@ -98,8 +112,11 @@ export function registerLearning(app:Express,db:DatabaseSync,account:(req:Reques
         db.prepare('INSERT OR IGNORE INTO study_rooms VALUES(?,?,NULL,NULL,NULL)').run(uid,randomBytes(6).toString('hex'));
         break;
       case 'join':{
-        if(typeof code!=='string'||!db.prepare('SELECT 1 FROM study_rooms JOIN verified_teachers ON account_id=teacher WHERE code=? AND teacher<>?').get(code,uid))return invalid();
-        db.prepare('INSERT OR IGNORE INTO study_members VALUES(?,?,?)').run(uid,code,Date.now());
+        const invite=typeof code==='string'?code.trim().toLowerCase():'';
+        if(!invite||!db.prepare('SELECT 1 FROM study_rooms JOIN verified_teachers ON account_id=teacher WHERE code=? AND teacher<>?') .get(invite,uid))return invalid();
+        const current=db.prepare('SELECT code FROM study_members WHERE owner=?').get(uid) as {code:string}|undefined;
+        if(current&&current.code!==invite){res.status(409).json({ok:false,error:'Leave your current classroom before joining a different one.'});return;}
+        db.prepare('INSERT OR IGNORE INTO study_members VALUES(?,?,?)').run(uid,invite,Date.now());
         break;
       }
       case 'leave':
